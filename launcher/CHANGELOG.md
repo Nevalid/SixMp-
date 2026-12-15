@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.1 — 2026-12-15
+
+### Added
+
+- Automatic launcher update checks against GitHub Releases.
+- SHA-256 verification before downloading and installing an update.
+- Windows release publishing for `launcher-v*` tags.
+
+### Notes
+
+- Updates are available after a matching `launcher-v0.4.1` release is published.
+- New releases must include the version-matched Windows installer and `SHA256SUMS.txt`.
+
 ## 0.4.0 — 2026-12-15
 
 ### Added

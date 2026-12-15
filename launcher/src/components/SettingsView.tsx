@@ -14,6 +14,7 @@ import { playUiFeedback } from '../utils/uiSound';
 import { useI18n } from '../i18n/LanguageContext';
 import {
   MESSAGES,
+  pickText,
   resolveLocale,
   translateRegionLabel,
 } from '../i18n/translations';
@@ -27,7 +28,7 @@ interface SettingsModalProps {
   onSaveSettings: (next: LauncherSettings) => void;
   onResetSettings: () => void;
   onClearCache: () => void;
-  onSimulateUpdate: () => void;
+  onCheckUpdates: () => void;
   onLogAction: (text: string) => void;
   onNotify: (type: 'success' | 'error', title: string, subtitle?: string) => void;
 }
@@ -134,7 +135,7 @@ export function SettingsModal({
   onSaveSettings,
   onResetSettings,
   onClearCache,
-  onSimulateUpdate,
+  onCheckUpdates,
   onLogAction,
   onNotify,
 }: SettingsModalProps) {
@@ -645,6 +646,12 @@ export function SettingsModal({
 
                         {[
                           {
+                            title: pickText(locale, 'Обновление лаунчера', 'Launcher updates', 'Launcher-Updates'),
+                            desc: pickText(locale, 'Проверить GitHub Releases и автоматически загрузить новую версию.', 'Check GitHub Releases and automatically download a newer version.', 'GitHub Releases prüfen und eine neue Version automatisch herunterladen.'),
+                            btn: pickText(locale, 'Проверить', 'Check', 'Prüfen'),
+                            action: onCheckUpdates,
+                          },
+                          {
                             title: m.settings.fixAclTitle,
                             desc: m.settings.fixAclDesc,
                             btn: m.settings.fixBtn,
@@ -659,8 +666,11 @@ export function SettingsModal({
                             desc: m.settings.verifyFilesDesc,
                             btn: m.settings.verifyBtn,
                             action: () => {
-                              onClose();
-                              onSimulateUpdate();
+                              onNotify(
+                                'error',
+                                m.common.error,
+                                pickText(locale, 'Проверка файлов пока недоступна.', 'File verification is not available yet.', 'Dateiprüfung ist noch nicht verfügbar.')
+                              );
                             },
                           },
                           {

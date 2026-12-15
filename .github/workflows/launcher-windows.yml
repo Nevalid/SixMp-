@@ -3,17 +3,14 @@ name: launcher-windows
 on:
   push:
     branches:
+      - main
       - a2/launcher-electron-publish
-    paths:
-      - "launcher/**"
-      - ".github/workflows/launcher-windows.yml"
+    tags:
+      - "launcher-v*"
   pull_request:
     paths:
       - "launcher/**"
       - ".github/workflows/launcher-windows.yml"
-
-permissions:
-  contents: read
 
 concurrency:
   group: launcher-windows-${{ github.ref }}
@@ -23,6 +20,8 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: launcher
@@ -34,10 +33,58 @@ jobs:
           cache: npm
           cache-dependency-path: launcher/package-lock.json
       - run: npm ci
+      - name: Verify release tag version
+        if: startsWith(github.ref, 'refs/tags/launcher-v')
+        shell: pwsh
+        run: |
+          $tagVersion = $env:GITHUB_REF_NAME -replace '^launcher-v', ''
+          $packageVersion = node -p "require('./package.json').version"
+          if ($tagVersion -ne $packageVersion) {
+            throw "Release tag version $tagVersion does not match package version $packageVersion"
+          }
       - run: npm run dist:win
+      - name: Create checksum
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem release/SixMp-Launcher-*.exe | Select-Object -First 1
+          if (-not $installer) { throw "Windows installer was not built" }
+          $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash *$($installer.Name)" | Set-Content release/SHA256SUMS.txt -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
           name: SixMp-Launcher-${{ github.sha }}
-          path: launcher/release/SixMp-Launcher-*.exe
+          path: |
+            launcher/release/SixMp-Launcher-*.exe
+            launcher/release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/launcher-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: SixMp-Launcher-${{ github.sha }}
+          path: release-files
+      - name: Publish launcher release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#launcher-v}"
+          gh release create "$RELEASE_TAG" \
+            "release-files/SixMp-Launcher-${version}.exe" \
+            release-files/SHA256SUMS.txt \
+            --repo "$GH_REPO" \
+            --title "SixMp Launcher v${version} (Preview)" \
+            --notes-file launcher/CHANGELOG.md \
+            --prerelease

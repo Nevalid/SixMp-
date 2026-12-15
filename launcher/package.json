@@ -1,7 +1,7 @@
 {
   "name": "sixmp-launcher",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.4.1",
   "type": "module",
   "description": "SixMp Electron launcher",
   "main": "electron/main.cjs",
@@ -11,6 +11,7 @@
     "dist": "npm run build && electron-builder",
     "dist:win": "npm run build && electron-builder --win",
     "lint": "tsc --noEmit",
+    "test": "node --test electron/updater.test.cjs",
     "preview": "vite preview"
   },
   "dependencies": {

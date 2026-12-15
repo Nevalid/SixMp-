@@ -1,12 +1,28 @@
 const { app, BrowserWindow, ipcMain, net } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const os = require('node:os');
 const { spawn } = require('node:child_process');
+const {
+  REPOSITORY,
+  downloadUpdate,
+  selectUpdate,
+  startInstaller,
+} = require('./updater.cjs');
 
 let mainWindow;
 let hostProcess = null;
 const runtimeState = { discordPayload: null };
+let updaterState = { state: 'idle', currentVersion: app.getVersion() };
+let pendingUpdate = null;
+let downloadedUpdatePath = null;
+let updateCheckPromise = null;
+
+function publishUpdaterState(state) {
+  updaterState = { ...updaterState, ...state, currentVersion: app.getVersion() };
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('updater:status', updaterState);
+  }
+}
 
 function settingsPath() {
   return path.join(app.getPath('userData'), 'launcher-settings.json');
@@ -214,6 +230,125 @@ ipcMain.handle('sixm:get-settings', async () => readSettings());
 ipcMain.handle('sixm:set-settings', async (_event, settings) => {
   writeSettings(settings);
   return { ok: true };
+});
+
+async function checkForUpdates() {
+  if (!app.isPackaged || process.platform !== 'win32') {
+    publishUpdaterState({ state: 'unsupported' });
+    return updaterState;
+  }
+  if (updateCheckPromise) return updateCheckPromise;
+
+  updateCheckPromise = (async () => {
+    publishUpdaterState({ state: 'checking', error: null });
+    try {
+      const response = await net.fetch(
+        `https://api.github.com/repos/${REPOSITORY}/releases?per_page=100`,
+        {
+          headers: {
+            Accept: 'application/vnd.github+json',
+            'X-GitHub-Api-Version': '2022-11-28',
+            'User-Agent': 'SixMp-Launcher',
+          },
+        }
+      );
+      if (!response.ok) throw new Error(`GitHub Releases вернул HTTP ${response.status}`);
+      const releases = await response.json();
+      if (!Array.isArray(releases)) throw new Error('Некорректный ответ GitHub Releases');
+
+      pendingUpdate = selectUpdate(releases, app.getVersion());
+      if (!pendingUpdate) {
+        publishUpdaterState({ state: 'up-to-date', error: null });
+        return updaterState;
+      }
+
+      publishUpdaterState({
+        state: 'available',
+        version: pendingUpdate.version,
+        releaseUrl: pendingUpdate.release.html_url,
+        releaseNotes: pendingUpdate.release.body || '',
+        totalBytes: pendingUpdate.installer.size,
+        downloadedBytes: 0,
+        error: null,
+      });
+      void downloadPendingUpdate();
+      return updaterState;
+    } catch (error) {
+      pendingUpdate = null;
+      publishUpdaterState({ state: 'error', error: error.message });
+      return updaterState;
+    } finally {
+      updateCheckPromise = null;
+    }
+  })();
+  return updateCheckPromise;
+}
+
+async function downloadPendingUpdate() {
+  if (!pendingUpdate || updaterState.state === 'downloading') return;
+  const update = pendingUpdate;
+  const destination = path.join(
+    app.getPath('temp'),
+    `SixMp-Launcher-${update.version}.exe`
+  );
+  publishUpdaterState({ state: 'downloading', downloadedBytes: 0, error: null });
+  let lastProgressUpdate = 0;
+  try {
+    downloadedUpdatePath = await downloadUpdate(
+      update,
+      destination,
+      (url, options) => net.fetch(url, options),
+      (downloadedBytes, totalBytes) => {
+        const now = Date.now();
+        if (now - lastProgressUpdate < 150 && downloadedBytes < totalBytes) return;
+        lastProgressUpdate = now;
+        publishUpdaterState({
+          state: 'downloading',
+          downloadedBytes,
+          totalBytes,
+          progress: totalBytes > 0 ? Math.floor((downloadedBytes / totalBytes) * 100) : 0,
+        });
+      }
+    );
+    publishUpdaterState({
+      state: 'downloaded',
+      downloadedBytes: update.installer.size,
+      totalBytes: update.installer.size,
+      progress: 100,
+      version: update.version,
+      releaseUrl: update.release.html_url,
+    });
+  } catch (error) {
+    downloadedUpdatePath = null;
+    publishUpdaterState({ state: 'error', error: error.message });
+  }
+}
+
+ipcMain.handle('updater:check', () => checkForUpdates());
+ipcMain.handle('updater:status', () => updaterState);
+ipcMain.handle('updater:install', async () => {
+  if (!app.isPackaged || process.platform !== 'win32' || !downloadedUpdatePath) {
+    return { ok: false, error: 'Обновление не скачано или эта платформа не поддерживается' };
+  }
+  try {
+    const installerProcess = startInstaller(
+      downloadedUpdatePath,
+      path.dirname(app.getPath('exe')),
+      app.getPath('exe'),
+      app.getPath('temp')
+    );
+    installerProcess.once('error', (error) => {
+      publishUpdaterState({ state: 'error', error: `Не удалось запустить установщик: ${error.message}` });
+    });
+    installerProcess.once('spawn', () => {
+      publishUpdaterState({ state: 'installing' });
+      setTimeout(() => app.quit(), 300);
+    });
+    return { ok: true };
+  } catch (error) {
+    publishUpdaterState({ state: 'error', error: error.message });
+    return { ok: false, error: error.message };
+  }
 });
 
 app.whenReady().then(createWindow);

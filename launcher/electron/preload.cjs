@@ -11,4 +11,12 @@ contextBridge.exposeInMainWorld('sixm', {
   discordRpc: (payload) => ipcRenderer.invoke('sixm:discord-rpc', payload),
   getSettings: () => ipcRenderer.invoke('sixm:get-settings'),
   setSettings: (settings) => ipcRenderer.invoke('sixm:set-settings', settings),
+  checkForUpdates: () => ipcRenderer.invoke('updater:check'),
+  updaterStatus: () => ipcRenderer.invoke('updater:status'),
+  installUpdate: () => ipcRenderer.invoke('updater:install'),
+  onUpdaterStatus: (callback) => {
+    const listener = (_event, status) => callback(status);
+    ipcRenderer.on('updater:status', listener);
+    return () => ipcRenderer.removeListener('updater:status', listener);
+  },
 });

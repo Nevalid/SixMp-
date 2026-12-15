@@ -20,6 +20,27 @@ export type SixMRuntime = 'native' | 'larp' | 'gimzzy';
 
 export type LauncherBootPhase = 'checking' | 'updating' | 'loading-info' | 'ready';
 
+export interface LauncherUpdaterStatus {
+  state:
+    | 'idle'
+    | 'unsupported'
+    | 'checking'
+    | 'up-to-date'
+    | 'available'
+    | 'downloading'
+    | 'downloaded'
+    | 'installing'
+    | 'error';
+  currentVersion: string;
+  version?: string;
+  downloadedBytes?: number;
+  totalBytes?: number;
+  progress?: number;
+  releaseUrl?: string;
+  releaseNotes?: string;
+  error?: string | null;
+}
+
 export type DiscordRpcStatus = 'disabled' | 'idle' | 'launching' | 'in-game';
 
 export interface DiscordPresenceState {

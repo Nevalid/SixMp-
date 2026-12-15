@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { Maximize2, Megaphone, Terminal, Wrench, X } from 'lucide-react';
+import { Download, Maximize2, Megaphone, RefreshCw, Terminal, Wrench, X } from 'lucide-react';
 import type {
   AdminAuditEntry,
   AdminLauncherBanner,
@@ -10,7 +10,7 @@ import type {
   ForumTopic,
   HostLobbyState,
   IpHistoryEntry,
-  LauncherBootPhase,
+  LauncherUpdaterStatus,
   LauncherSettings,
   LuaResourceMod,
   MerchItem,
@@ -61,7 +61,6 @@ import {
   UpdateDetailModal,
   VideoGuideModal,
 } from './components/LauncherModals';
-import { LauncherSplashScreen } from './components/LauncherSplashScreen';
 import { LaunchProgressModal } from './components/LaunchProgressModal';
 import {
   NotificationCenter,
@@ -135,13 +134,11 @@ export default function App() {
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('autostart') === '1';
 
-  // Состояние загрузки и обновления лаунчера (экраны 3 и 4)
-  const [bootPhase, setBootPhase] = useState<LauncherBootPhase>(() =>
-    isAutostart ? 'ready' : 'checking'
-  );
-  const [updateDownloadedMb, setUpdateDownloadedMb] = useState(0);
-  const [updateSpeedMb, setUpdateSpeedMb] = useState(0.96);
-  const updateTotalMb = 12;
+  const [updaterStatus, setUpdaterStatus] = useState<LauncherUpdaterStatus>({
+    state: 'idle',
+    currentVersion: '0.4.0',
+  });
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
 
   // Авторизация / регистрация SixMp ID
   const [authSession, setAuthSession] = useState<AuthSession | null>(() =>
@@ -224,6 +221,44 @@ export default function App() {
   }));
   const locale = resolveLocale(settings.language);
   const m = MESSAGES[locale];
+
+  const checkLauncherUpdates = useCallback(async (showNoUpdateNotice = false) => {
+    if (!window.sixm) return;
+    setUpdateBannerDismissed(false);
+    try {
+      const status = await window.sixm.checkForUpdates();
+      setUpdaterStatus(status);
+      if (showNoUpdateNotice && status.state === 'up-to-date') {
+        notify(
+          'success',
+          pickText(locale, 'Обновлений нет', 'Launcher is up to date', 'Launcher ist aktuell'),
+          `${pickText(locale, 'Установлена версия', 'Installed version', 'Installierte Version')} ${status.currentVersion}`
+        );
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setUpdaterStatus((current) => ({ ...current, state: 'error', error: message }));
+      if (showNoUpdateNotice) {
+        notify('error', m.common.error, message);
+      }
+    }
+  }, [locale, m.common.error, notify]);
+
+  const installLauncherUpdate = useCallback(async () => {
+    if (!window.sixm) return;
+    const result = await window.sixm.installUpdate();
+    if (!result.ok) {
+      notify('error', m.common.error, result.error);
+    }
+  }, [m.common.error, notify]);
+
+  useEffect(() => {
+    if (!window.sixm) return;
+    const unsubscribe = window.sixm.onUpdaterStatus(setUpdaterStatus);
+    void window.sixm.updaterStatus().then(setUpdaterStatus);
+    void checkLauncherUpdates();
+    return unsubscribe;
+  }, [checkLauncherUpdates]);
 
   const [forumTopics, setForumTopics] = useState<ForumTopic[]>(() =>
     readStorage(STORAGE_KEYS.forum, INITIAL_FORUM_TOPICS)
@@ -353,59 +388,6 @@ export default function App() {
     },
     [appendLog]
   );
-
-  // Анимация последовательной проверки, обновления и загрузки информации лаунчера (00:02-00:04)
-  useEffect(() => {
-    if (bootPhase === 'ready') return;
-
-    let cancelled = false;
-
-    if (bootPhase === 'checking') {
-      const timer = setTimeout(() => {
-        if (!cancelled) {
-          setUpdateDownloadedMb(0);
-          setUpdateSpeedMb(0.96);
-          setBootPhase('updating');
-        }
-      }, 900);
-      return () => {
-        cancelled = true;
-        clearTimeout(timer);
-      };
-    }
-
-    if (bootPhase === 'updating') {
-      const steps = [2, 5, 8, 10, 12];
-      let idx = 0;
-      const interval = setInterval(() => {
-        if (cancelled) return;
-        const nextMb = steps[idx];
-        setUpdateDownloadedMb(nextMb);
-        setUpdateSpeedMb(idx === 2 ? 0.96 : Number((0.92 + idx * 0.08).toFixed(2)));
-        idx += 1;
-        if (idx >= steps.length) {
-          clearInterval(interval);
-          setTimeout(() => {
-            if (!cancelled) setBootPhase('loading-info');
-          }, 220);
-        }
-      }, 220);
-      return () => {
-        cancelled = true;
-        clearInterval(interval);
-      };
-    }
-
-    if (bootPhase === 'loading-info') {
-      const timer = setTimeout(() => {
-        if (!cancelled) setBootPhase('ready');
-      }, 650);
-      return () => {
-        cancelled = true;
-        clearTimeout(timer);
-      };
-    }
-  }, [bootPhase]);
 
   // Живой таймер длительности текущей игровой сессии
   useEffect(() => {
@@ -1061,15 +1043,7 @@ export default function App() {
   return (
     <LanguageProvider language={settings.language}>
       <MotionConfig reducedMotion="user">
-        {(bootPhase === 'checking' || bootPhase === 'updating') ? (
-          <LauncherSplashScreen
-            phase={bootPhase}
-            downloadedMb={updateDownloadedMb}
-            totalMb={updateTotalMb}
-            speedMbPerSec={updateSpeedMb}
-            onSkip={() => setBootPhase('ready')}
-          />
-        ) : showAuthScreen ? (
+        {showAuthScreen ? (
           <AuthView
             initialNickname={settings.nickname}
             onAuthenticated={handleAuthenticated}
@@ -1610,10 +1584,7 @@ export default function App() {
               setSettings((prev) => ({ ...prev, cacheSizeMb: 0 }));
               appendLog('info', '[sixm-cache] Кэш Lua-скриптов и изображений очищен.');
             }}
-            onSimulateUpdate={() => {
-              setUpdateDownloadedMb(0);
-              setBootPhase('checking');
-            }}
+            onCheckUpdates={() => checkLauncherUpdates(true)}
             onLogAction={(text) => appendLog('info', text)}
             onNotify={notify}
           />
@@ -1737,24 +1708,79 @@ export default function App() {
         </div>
       )}
 
-      {/* Плашка «Загрузка информации» поверх основного окна как на 00:04 видео */}
-      <AnimatePresence>
-        {bootPhase === 'loading-info' && (
-          <LauncherSplashScreen
-            phase="loading-info"
-            downloadedMb={updateDownloadedMb}
-            totalMb={updateTotalMb}
-            speedMbPerSec={updateSpeedMb}
-            onSkip={() => setBootPhase('ready')}
-          />
-        )}
-      </AnimatePresence>
-
       {/* Всплывающие уведомления поверх всех окон лаунчера */}
       <NotificationCenter
         notifications={notifications}
         onDismiss={dismissNotification}
       />
+
+      {!updateBannerDismissed &&
+        ['available', 'downloading', 'downloaded', 'error'].includes(updaterStatus.state) && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-5 right-5 z-[70] w-[min(420px,calc(100vw-2.5rem))] rounded-2xl border border-[#39303A] bg-[#171519] p-4 shadow-2xl"
+          >
+            <div className="flex items-start gap-3">
+              <Download className="mt-0.5 h-5 w-5 shrink-0 text-[#E81C5A]" />
+              <div className="min-w-0 flex-1">
+                <div className="font-display text-sm font-bold text-white">
+                  {updaterStatus.state === 'error'
+                    ? pickText(locale, 'Не удалось обновить лаунчер', 'Launcher update failed', 'Launcher-Update fehlgeschlagen')
+                    : updaterStatus.state === 'downloaded'
+                      ? pickText(locale, 'Обновление готово', 'Update ready', 'Update bereit')
+                      : `${pickText(locale, 'Доступно обновление', 'Update available', 'Update verfügbar')} ${updaterStatus.version ? `v${updaterStatus.version}` : ''}`}
+                </div>
+                <p className="mt-1 text-xs text-[#A7A1AA]">
+                  {updaterStatus.state === 'error'
+                    ? updaterStatus.error
+                    : updaterStatus.state === 'downloaded'
+                      ? pickText(locale, 'Перезапустите лаунчер, чтобы установить его.', 'Restart the launcher to install it.', 'Launcher neu starten, um es zu installieren.')
+                      : updaterStatus.state === 'downloading'
+                        ? `${pickText(locale, 'Загрузка обновления', 'Downloading update', 'Update wird heruntergeladen')} — ${updaterStatus.progress ?? 0}%`
+                        : pickText(locale, 'Загрузка начнётся автоматически.', 'The download will start automatically.', 'Der Download startet automatisch.')}
+                </p>
+                {updaterStatus.state === 'downloading' && (
+                  <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-[#E81C5A] transition-[width]"
+                      style={{ width: `${updaterStatus.progress ?? 0}%` }}
+                    />
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setUpdateBannerDismissed(true)}
+                aria-label={pickText(locale, 'Закрыть', 'Dismiss', 'Schließen')}
+                className="rounded-md p-1 text-[#8F8A92] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-3 flex justify-end gap-2">
+              {updaterStatus.state === 'error' && (
+                <button
+                  type="button"
+                  onClick={() => void checkLauncherUpdates()}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#2A252C] px-3 py-2 text-xs font-semibold text-white hover:bg-[#38313B]"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  {pickText(locale, 'Повторить', 'Retry', 'Erneut versuchen')}
+                </button>
+              )}
+              {updaterStatus.state === 'downloaded' && (
+                <button
+                  type="button"
+                  onClick={() => void installLauncherUpdate()}
+                  className="rounded-lg bg-[#E81C5A] px-3 py-2 text-xs font-bold text-white hover:bg-[#F12B69]"
+                >
+                  {pickText(locale, 'Установить и перезапустить', 'Install and restart', 'Installieren und neu starten')}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </MotionConfig>
     </LanguageProvider>
   );

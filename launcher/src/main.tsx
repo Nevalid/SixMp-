@@ -1,6 +1,7 @@
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import type { LauncherUpdaterStatus } from './types/sixm';
 
 declare global {
   interface Window {
@@ -15,6 +16,10 @@ declare global {
       discordRpc: (payload: unknown) => Promise<any>;
       getSettings: () => Promise<any>;
       setSettings: (settings: unknown) => Promise<any>;
+      checkForUpdates: () => Promise<LauncherUpdaterStatus>;
+      updaterStatus: () => Promise<LauncherUpdaterStatus>;
+      installUpdate: () => Promise<{ ok: boolean; error?: string }>;
+      onUpdaterStatus: (callback: (status: LauncherUpdaterStatus) => void) => () => void;
     };
   }
 }
