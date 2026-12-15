@@ -1,0 +1,134 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Manrope', system-ui, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', 'Manrope', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #0e0f11;
+    color: #f3f4f6;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Тонкий кастомный скроллбар в стиле десктопного лаунчера */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0e0f11;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #262930;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #363a44;
+}
+
+@keyframes sixmp-crimson-shift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.payment-tile {
+  position: relative;
+  overflow: hidden;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 200ms ease, box-shadow 220ms ease;
+}
+
+.payment-tile::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: linear-gradient(
+    125deg,
+    rgba(127, 29, 29, 0.52) 0%,
+    rgba(220, 38, 38, 0.42) 32%,
+    rgba(232, 28, 90, 0.48) 54%,
+    rgba(185, 28, 28, 0.36) 76%,
+    rgba(15, 16, 20, 0.9) 100%
+  );
+  background-size: 220% 220%;
+  transition: opacity 220ms ease;
+  pointer-events: none;
+}
+
+.payment-tile::after {
+  content: '';
+  position: absolute;
+  top: -30%;
+  left: -90%;
+  width: 55%;
+  height: 160%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 86, 120, 0.28),
+    transparent
+  );
+  transform: skewX(-22deg);
+  transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1), opacity 220ms ease;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.payment-tile:hover::before,
+.payment-tile[data-selected='true']::before {
+  opacity: 1;
+  animation: sixmp-crimson-shift 2.8s ease infinite;
+}
+
+.payment-tile:hover::after {
+  opacity: 1;
+  transform: translateX(340%) skewX(-22deg);
+}
+
+.payment-tile:hover,
+.payment-tile[data-selected='true'] {
+  border-color: rgba(239, 68, 68, 0.78);
+  box-shadow: 0 8px 26px -10px rgba(220, 38, 38, 0.55), inset 0 1px 0 rgba(255, 130, 150, 0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .payment-tile:hover::before,
+  .payment-tile[data-selected='true']::before {
+    animation: none;
+  }
+  .payment-tile::after {
+    display: none;
+  }
+}

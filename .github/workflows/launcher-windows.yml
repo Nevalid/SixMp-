@@ -1,0 +1,43 @@
+name: launcher-windows
+
+on:
+  push:
+    branches:
+      - a2/launcher-electron-publish
+    paths:
+      - "launcher/**"
+      - ".github/workflows/launcher-windows.yml"
+  pull_request:
+    paths:
+      - "launcher/**"
+      - ".github/workflows/launcher-windows.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: launcher-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: launcher
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: launcher/package-lock.json
+      - run: npm ci
+      - run: npm run dist:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SixMp-Launcher-${{ github.sha }}
+          path: launcher/release/SixMp-Launcher-*.exe
+          if-no-files-found: error
+          retention-days: 14
